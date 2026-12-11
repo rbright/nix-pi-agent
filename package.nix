@@ -13,16 +13,16 @@
 }:
 buildNpmPackage (finalAttrs: {
   pname = "pi-agent";
-  version = "1.9.0";
+  version = "1.9.1";
 
   nodejs = nodejs_22;
 
   src = fetchzip {
     url = "https://github.com/earendil-works/pi/releases/download/v${finalAttrs.version}/pi-${finalAttrs.version}-source.tar.gz";
-    hash = "sha256-Txev7CajUZAQXhNa2n3nJ/L6ZcrpquqQvvmrzl0h5ro=";
+    hash = "sha256-wPhlIh7+owOTCzRfgaYByMkvA+nOL1OxqDfwgTvnVQA=";
   };
 
-  npmDepsHash = "sha256-O2hN8C6Db/EQZAv2pvgjjsdFQFpcgbSy0CSlDWkkagw=";
+  npmDepsHash = "sha256-aSBsiTHZvJSsQvSUkab/vhpJUoX+zodzHWwh2/CEMHg=";
   npmWorkspace = "packages/coding-agent";
   npmFlags = [ "--legacy-peer-deps" ];
   makeCacheWritable = true;

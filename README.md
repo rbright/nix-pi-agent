@@ -100,7 +100,7 @@ Workflow: `.github/workflows/update-pi-agent.yml`
 Manual trigger:
 
 - Actions → **Update pi-agent package** → **Run workflow**
-- Optional input: `version` (accepts `0.x.y` or `v0.x.y`)
+- Optional input: `version` (accepts `x.y.z` or `vx.y.z`)
 
 ## Automated GitHub releases
 

@@ -10,7 +10,11 @@ on:
         required: false
         type: string
 
+# The job uses only GITHUB_TOKEN. Events from GITHUB_TOKEN do not start new
+# workflow runs, except workflow_dispatch, so the job dispatches CI and the
+# release workflow itself (actions: write).
 permissions:
+  actions: write
   contents: write
   pull-requests: write
 
@@ -102,18 +106,6 @@ jobs:
           echo "update_required=true" >> "$GITHUB_OUTPUT"
           echo "Update required: ${current_version} -> ${latest_version}"
 
-      - name: Validate updater token
-        if: steps.detect.outputs.update_required == 'true'
-        shell: bash
-        env:
-          PI_AGENT_UPDATER_TOKEN: ${{ secrets.PI_AGENT_UPDATER_TOKEN }}
-        run: |
-          set -euo pipefail
-          if [[ -z "${PI_AGENT_UPDATER_TOKEN}" ]]; then
-            echo "PI_AGENT_UPDATER_TOKEN secret is required to create PRs and enable auto-merge." >&2
-            exit 1
-          fi
-
       - name: Install Nix
         if: steps.detect.outputs.update_required == 'true'
         uses: cachix/install-nix-action@v31
@@ -157,7 +149,7 @@ jobs:
         id: cpr
         uses: peter-evans/create-pull-request@v6
         with:
-          token: ${{ secrets.PI_AGENT_UPDATER_TOKEN }}
+          token: ${{ github.token }}
           commit-message: "chore(deps): update pi-agent to v${{ steps.detect.outputs.latest_version }}"
           branch: automation/update-pi-agent
           delete-branch: true
@@ -173,10 +165,39 @@ jobs:
             - `src.hash`
             - `npmDepsHash`
 
+      # Start CI before auto-merge: the repository deletes the branch on merge.
+      - name: Start CI on the update branch
+        if: steps.cpr.outputs.pull-request-number != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh workflow run ci.yml --repo "${GITHUB_REPOSITORY}" --ref automation/update-pi-agent
+
       - name: Enable auto-merge
         if: steps.cpr.outputs.pull-request-number != ''
         uses: peter-evans/enable-pull-request-automerge@v3
         with:
-          token: ${{ secrets.PI_AGENT_UPDATER_TOKEN }}
+          token: ${{ github.token }}
           pull-request-number: ${{ steps.cpr.outputs.pull-request-number }}
           merge-method: squash
+
+      # A merge made with GITHUB_TOKEN does not start push workflows on main.
+      - name: Start CI and release on main
+        if: steps.cpr.outputs.pull-request-number != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.cpr.outputs.pull-request-number }}
+        run: |
+          set -euo pipefail
+
+          state="$(gh pr view "${PR_NUMBER}" --repo "${GITHUB_REPOSITORY}" --json state --jq .state)"
+          if [[ "${state}" != "MERGED" ]]; then
+            echo "PR #${PR_NUMBER} is ${state}; auto-merge is pending. Start the release workflow after it merges." >&2
+            exit 0
+          fi
+
+          gh workflow run ci.yml --repo "${GITHUB_REPOSITORY}" --ref main
+          gh workflow run release-pi-agent.yml --repo "${GITHUB_REPOSITORY}" --ref main

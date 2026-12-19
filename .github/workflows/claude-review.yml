@@ -99,7 +99,7 @@ jobs:
             Its head commit ${{ steps.pr.outputs.head_sha }} is checked out in the working directory.
 
             Read AGENTS.md at the repository root, if it exists, and any review guidance that it points to. Follow that guidance.
-            Read the change with `gh pr view ${{ env.PR_NUMBER }} --repo ${{ github.repository }}` and `gh pr diff ${{ env.PR_NUMBER }} --repo ${{ github.repository }}`.
+            Read the change with `gh pr view ${{ env.PR_NUMBER }} --repo ${{ github.repository }} --json title,body,author,baseRefName,headRefName,files` and `gh pr diff ${{ env.PR_NUMBER }} --repo ${{ github.repository }}`.
             Read the surrounding code that you need to judge the change.
 
             Report only real defects that the change introduces or exposes:

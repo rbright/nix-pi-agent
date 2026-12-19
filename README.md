@@ -85,17 +85,18 @@ Workflow: `.github/workflows/update-pi-agent.yml`
 - Runs every 6 hours and on manual dispatch.
 - Detects the latest stable upstream tag from `earendil-works/pi`.
 - If newer than `package.nix`, runs `scripts/update-package.sh` and opens/updates a PR.
+- Starts CI on the PR branch with `workflow_dispatch`.
 - Enables auto-merge (`squash`) for that PR.
+- After the PR merges, starts CI and the release workflow on `main`.
+
+The workflow uses only the workflow `GITHUB_TOKEN`. Events that `GITHUB_TOKEN` creates do not start `pull_request` or `push` runs, so the updater dispatches those workflows itself.
 
 ### One-time repository setup
 
-1. Add repo secret `PI_AGENT_UPDATER_TOKEN` (fine-grained PAT scoped to this repo):
-   - **Contents**: Read and write
-   - **Pull requests**: Read and write
-2. In repository settings → **Actions → General**:
+1. In repository settings → **Actions → General**:
    - Set workflow permissions to **Read and write permissions**.
    - Enable **Allow GitHub Actions to create and approve pull requests**.
-3. Ensure branch protection/required checks allow auto-merge after CI passes.
+2. Ensure branch protection/required checks allow auto-merge after CI passes.
 
 Manual trigger:
 
@@ -106,7 +107,7 @@ Manual trigger:
 
 Workflow: `.github/workflows/release-pi-agent.yml`
 
-- Runs on pushes to `main` when `package.nix` changes.
+- Runs on pushes to `main` when `package.nix` changes, and on dispatch from the updater.
 - Compares previous and current `package.nix` `version` values.
 - Creates a GitHub release + tag named `v<version>` only when the packaged version changes.
 - Skips docs-only merges and other changes that do not modify `package.nix` version.

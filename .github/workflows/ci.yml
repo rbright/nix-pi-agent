@@ -3,6 +3,9 @@ name: CI
 on:
   pull_request:
   push:
+  # The pi-agent updater dispatches CI because GITHUB_TOKEN pushes and PRs do
+  # not start pull_request or push runs.
+  workflow_dispatch:
 
 permissions:
   contents: read

@@ -6,6 +6,9 @@ on:
       - main
     paths:
       - package.nix
+  # The updater dispatches this workflow because its GITHUB_TOKEN merge does
+  # not start push workflows.
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -56,7 +59,11 @@ jobs:
             perl -nE 'say $1 and exit if /version = "([^"]+)";/'
           }
 
-          before_sha="${{ github.event.before }}"
+          # workflow_dispatch has no push "before" SHA; compare with the parent commit.
+          before_sha="${{ github.event.before || '' }}"
+          if [[ -z "${before_sha}" ]]; then
+            before_sha="$(git rev-parse --verify --quiet HEAD~1 || true)"
+          fi
           current_version="$(extract_version < package.nix)"
           previous_version=""
 

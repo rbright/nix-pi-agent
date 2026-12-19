@@ -1,0 +1,149 @@
+# Claude reviews a pull request and reports the result as the commit status
+# `claude-review` on the head SHA it reviewed: `pending` while it runs,
+# `success` when it finished, and `failure` or `error` when it failed.
+#
+# It runs when a pull request is opened, reopened or marked ready for review,
+# and after that only on a `@claude review` PR comment from an owner, member or
+# collaborator. It never runs on a push, on a draft, or on a fork.
+#
+# Findings are inline review comments from `github-actions[bot]`, because the
+# action posts with this workflow's GITHUB_TOKEN.
+name: Claude review
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+  # The job accepts only a `@claude review` PR comment from an owner, member or
+  # collaborator, and it checks out only a head branch of this repository.
+  issue_comment: # zizmor: ignore[dangerous-triggers]
+    types: [created]
+
+permissions: {}
+
+jobs:
+  review:
+    # Bots cannot start the action on pull_request events. A `@claude review`
+    # comment starts the review on their pull requests.
+    if: >-
+      (github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && !endsWith(github.actor, '[bot]'))
+      || (github.event_name == 'issue_comment'
+        && github.event.issue.pull_request
+        && startsWith(github.event.comment.body, '@claude review')
+        && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: claude-review-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      # Inline review comments.
+      pull-requests: write
+      # The summary comment.
+      issues: write
+      # The claude-review commit status.
+      statuses: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+    steps:
+      # The comment event does not carry the head SHA, so read the current head
+      # from the API for both events. Forks and closed pull requests are skipped.
+      - name: Resolve pull request head
+        id: pr
+        env:
+          PR_FILTER: >-
+            "head_sha=\(.head.sha)",
+            "head_repo=\(.head.repo.full_name // "")",
+            "state=\(.state)",
+            "skip=\(if .head.repo.full_name == env.REPO and .state == "open" then "false" else "true" end)"
+        # Write the outputs straight from gh so that no command substitution
+        # hides the commands from static scanners.
+        run: |
+          set -o pipefail
+          gh api "repos/$REPO/pulls/$PR_NUMBER" --jq "$PR_FILTER" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Set claude-review status to pending
+        if: steps.pr.outputs.skip == 'false'
+        env:
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh api --method POST "repos/$REPO/statuses/$HEAD_SHA" \
+            -f state=pending \
+            -f context=claude-review \
+            -f description="Claude review is running" \
+            -f target_url="$RUN_URL"
+
+      - name: Checkout pull request head
+        if: steps.pr.outputs.skip == 'false'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.pr.outputs.head_sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Run Claude review
+        id: review
+        if: steps.pr.outputs.skip == 'false'
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          prompt: |
+            Review pull request #${{ env.PR_NUMBER }} in ${{ github.repository }}.
+            Its head commit ${{ steps.pr.outputs.head_sha }} is checked out in the working directory.
+
+            Read AGENTS.md at the repository root, if it exists, and any review guidance that it points to. Follow that guidance.
+            Read the change with `gh pr view ${{ env.PR_NUMBER }} --repo ${{ github.repository }} --json title,body,author,baseRefName,headRefName,files` and `gh pr diff ${{ env.PR_NUMBER }} --repo ${{ github.repository }}`.
+            Read the surrounding code that you need to judge the change.
+
+            Report only real defects that the change introduces or exposes:
+            - incorrect behavior or logic errors
+            - security problems
+            - broken contracts between components, such as APIs, configuration keys, file formats and interfaces
+            - data loss
+            - missing error handling that matters
+            Do not report style, naming, formatting or preferences. Do not report a defect that the code does not support with evidence.
+
+            Give each finding a priority:
+            - P1: the change breaks something, loses data or opens a security hole. It must be fixed before merge.
+            - P2: a real defect with a smaller or less likely impact. It should be fixed.
+
+            Post each finding as exactly one inline comment on the changed line with mcp__github_inline_comment__create_inline_comment and `confirmed: true`.
+            Start the comment with `**P1**` or `**P2**`. Then state the defect, its impact and a fix.
+
+            After the inline comments, post one short summary comment with `gh pr comment ${{ env.PR_NUMBER }} --repo ${{ github.repository }} --body "<summary>"`.
+            Give the number of findings per priority, or say that you found no defects. Do not repeat the findings.
+            Never write the text "@claude" in a comment.
+          claude_args: >-
+            --model claude-opus-5-5
+            --permission-mode default
+            --allowedTools "Read,Grep,Glob,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),mcp__github_inline_comment__create_inline_comment"
+            --disallowedTools "Edit,MultiEdit,Write,NotebookEdit,WebFetch,WebSearch"
+
+      # The action skips some runs without starting Claude. Those leave no
+      # conclusion and count as a failed review.
+      - name: Set claude-review status to the result
+        if: always() && steps.pr.outputs.skip == 'false'
+        env:
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+          STATE: >-
+            ${{ (steps.review.outputs.conclusion == 'success' && job.status == 'success') && 'success'
+            || job.status == 'cancelled' && 'error'
+            || 'failure' }}
+          DESCRIPTION: >-
+            ${{ (steps.review.outputs.conclusion == 'success' && job.status == 'success') && 'Claude review finished'
+            || job.status == 'cancelled' && 'Claude review was cancelled'
+            || 'Claude review failed' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh api --method POST "repos/$REPO/statuses/$HEAD_SHA" \
+            -f state="$STATE" \
+            -f context=claude-review \
+            -f description="$DESCRIPTION" \
+            -f target_url="$RUN_URL"

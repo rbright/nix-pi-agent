@@ -114,6 +114,15 @@ Workflow: `.github/workflows/release-pi-agent.yml`
 
 No extra secret is required; it uses the workflow `GITHUB_TOKEN` with `contents: write`.
 
+## Claude review
+
+Workflow: `.github/workflows/claude-review.yml`
+
+- Claude reviews a PR when it is opened, reopened, or marked ready for review. After that, a `@claude review` PR comment from an owner, member, or collaborator starts a new review. A push does not.
+- Sets the commit status `claude-review` on the reviewed head SHA, and posts each finding as an inline comment from `github-actions[bot]`.
+- Skips PRs opened by a bot, such as the updater. Comment `@claude review` to review one.
+- Needs the `CLAUDE_CODE_OAUTH_TOKEN` repository secret.
+
 ## Linting and checks
 
 ```sh

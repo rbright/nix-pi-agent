@@ -55,6 +55,7 @@
             pkgs.bash
             pkgs.curl
             pkgs.deadnix
+            pkgs.gitleaks
             pkgs.gnutar
             pkgs.jq
             pkgs.just

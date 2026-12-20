@@ -139,6 +139,8 @@ just check
 - `nixfmt --check`
 - `shellcheck`
 
+`just gitleaks` scans the full Git history for secrets. CI and `just check` run it, and a pre-commit hook scans staged changes.
+
 ## Use from another flake
 
 ```nix

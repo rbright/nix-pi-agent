@@ -31,6 +31,11 @@ lint-nix:
 lint-shell:
     nix develop '{{ tooling_flake }}' -c shellcheck scripts/*.sh
 
+# Scan the Git history for secrets. HEAD's history holds every committed line,
+# and a `gitleaks dir` scan would also read ignored local files such as .direnv/.
+gitleaks:
+    nix develop '{{ tooling_flake }}' -c gitleaks git --config .gitleaks.toml --no-banner --redact --log-opts="HEAD" .
+
 # Build package.
 build:
     nix build -L '{{ tooling_flake }}#pi-agent'
@@ -48,7 +53,7 @@ update version="":
     fi
 
 # Full validation gate.
-check: fmt-check lint
+check: fmt-check lint gitleaks
     nix flake check --all-systems '{{ tooling_flake }}'
     nix run '{{ tooling_flake }}#pi-agent' -- --version
     @echo "✅ check passed"

@@ -21,3 +21,10 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+
+      - id: gitleaks
+        name: gitleaks staged changes
+        entry: nix develop path:. -c gitleaks git --config .gitleaks.toml --no-banner --redact --pre-commit --staged .
+        language: system
+        pass_filenames: false
+        always_run: true

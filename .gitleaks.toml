@@ -1,0 +1,4 @@
+title = "nix-pi-agent gitleaks"
+
+[extend]
+useDefault = true

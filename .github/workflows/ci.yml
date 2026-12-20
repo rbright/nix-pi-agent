@@ -39,6 +39,10 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # gitleaks scans the full Git history.
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Install Nix
         uses: cachix/install-nix-action@v31
@@ -54,6 +58,9 @@ jobs:
 
       - name: Lint
         run: just lint
+
+      - name: Secret scan (gitleaks)
+        run: just gitleaks
 
       - name: Flake checks
         run: nix flake check --all-systems path:.
